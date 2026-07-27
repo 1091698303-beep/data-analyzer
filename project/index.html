@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>智能数据分析面板</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    body { font-family: system-ui; max-width: 1000px; margin: 20px auto; }
+    .controls { margin: 15px 0; }
+    select, button { padding: 8px 12px; margin-right: 10px; }
+    #chart { width: 100%; height: 400px; }
+    .report { background: #f0f7ff; padding: 15px; border-radius: 8px; margin-top: 20px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>📈 数据可视化分析</h2>
+  <div class="controls">
+    <label>X 轴：</label><select id="xAxisSelect"></select>
+    <label>Y 轴：</label><select id="yAxisSelect"></select>
+    <label>图表类型：</label>
+    <select id="chartType">
+      <option value="line">折线图</option>
+      <option value="bar">柱状图</option>
+    </select>
+    <button onclick="renderChart()">📊 更新图表</button>
+    <button onclick="generateReport()">🤖 智能分析</button>
+    <span id="loading" style="display:none;"> 分析中...</span>
+  </div>
+  <div id="chart"></div>
+  <div id="report" class="report" style="display:none;"></div>
+
+  <script>
+    let rawData = [];
+    let columns = [];
+    let myChart = echarts.init(document.getElementById('chart'));
+
+    window.onload = async () => {
+      const res = await fetch('/data/sales_data.csv');
+      const csvText = await res.text();
+      const parsed = Papa.parse(csvText, { header: true, dynamicTyping: true, skipEmptyLines: true });
+      rawData = parsed.data.filter(row => Object.values(row).some(v => v !== null && v !== ''));
+      columns = parsed.meta.fields;
+      const xSel = document.getElementById('xAxisSelect');
+      const ySel = document.getElementById('yAxisSelect');
+      columns.forEach(f => { xSel.add(new Option(f,f)); ySel.add(new Option(f,f)); });
+      if(columns.length>=2){ xSel.value=columns[0]; ySel.value=columns[1]; renderChart(); }
+    };
+
+    function renderChart() {
+      const xCol = document.getElementById('xAxisSelect').value;
+      const yCol = document.getElementById('yAxisSelect').value;
+      const type = document.getElementById('chartType').value;
+      const option = {
+        xAxis: { type: 'category', data: rawData.map(r=>r[xCol]) },
+        yAxis: { type: 'value' },
+        series: [{ data: rawData.map(r=>r[yCol]), type: type, smooth: true }],
+        tooltip: { trigger: 'axis' },
+        dataZoom: [{ type: 'slider' }, { type: 'inside' }]
+      };
+      myChart.setOption(option, true);
+    }
+
+    async function generateReport() {
+      const yCol = document.getElementById('yAxisSelect').value;
+      const vals = rawData.map(r=>r[yCol]).filter(v=>typeof v==='number');
+      if(vals.length===0) return alert('Y 轴必须是数字列');
+      const sum = vals.reduce((a,b)=>a+b,0);
+      const avg = sum/vals.length;
+      const max = Math.max(...vals);
+      const min = Math.min(...vals);
+      const trend = vals[vals.length-1]-vals[0];
+      const stats = { column: yCol, count: vals.length, sum, avg, max, min, trend };
+      document.getElementById('loading').style.display='inline';
+      document.getElementById('report').style.display='none';
+      const res = await fetch('/api/analyze', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(stats)
+      });
+      const data = await res.json();
+      document.getElementById('report').innerText = data.text || '无返回内容';
+      document.getElementById('report').style.display='block';
+      document.getElementById('loading').style.display='none';
+    }
+  </script>
+</body>
+</html>
